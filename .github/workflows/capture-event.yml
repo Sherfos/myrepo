@@ -1,0 +1,34 @@
+# Fork-trust research: record exactly what the BASE repo's workflow sees for fork events.
+# Safe by design: no checkout of PR code, no secrets, read-only token. Only uploads the event payload and the
+# github context as an artifact.
+name: capture-event
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled]
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, labeled]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted]
+  issues:
+    types: [opened, edited]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Save event and context
+        env:
+          GH_CONTEXT: ${{ toJSON(github) }}
+        run: |
+          mkdir -p capture
+          cp "$GITHUB_EVENT_PATH" capture/event.json
+          printf '%s' "$GH_CONTEXT" | python3 -c 'import json,sys; d=json.load(sys.stdin); d.pop("token", None); d.get("event", {}).clear(); print(json.dumps(d, indent=1))' > capture/context.json
+          env | grep -E '^GITHUB_(EVENT_NAME|REF|REF_NAME|HEAD_REF|BASE_REF|SHA|ACTOR|ACTOR_ID|TRIGGERING_ACTOR|REPOSITORY|REPOSITORY_OWNER|RUN_ATTEMPT)=' | sort > capture/env.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capture-${{ github.event_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: capture/
+          retention-days: 7
